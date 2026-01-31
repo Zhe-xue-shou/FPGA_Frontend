@@ -8,19 +8,19 @@ export const userGetInfoService = id =>
   })
 
 // 登录接口（AuthController）
-export const userLoginService = data => request.post('/auth/login', data)
+export const userLoginService = data => request.post('/sso/auth/login', data)
 
 // 退出登录接口（AuthController）
 export const userLogoutService = params =>
-  request.get('/auth/logout', { params })
+  request.get('/sso/auth/logout', { params })
 
 // 生成验证码接口（AuthController）
 export const generateVerificationCodeService = data =>
-  request.post('/auth/generate-verification-code', data)
+  request.post('/sso/auth/generate-verification-code', data)
 
 // 生成验证码图片（HttpServletResponse 直接返回图片）
 export const generateVerificationCodeImageService = data =>
-  axios.post(`${baseURL}/auth/generate-verification-code`, data || {}, {
+  axios.post(`${baseURL}/sso/auth/generate-verification-code`, data || {}, {
     responseType: 'blob',
   })
 

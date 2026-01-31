@@ -62,10 +62,10 @@ const setCaptchaImage = (blob) => {
 const fetchCaptcha = async () => {
   try {
     const resp = await generateVerificationCodeImageService({
-      width: 200,
+      width: 100,
       height: 50,
       thickness: 4,
-      numberLength: 4,
+      numberLength: 2,
     })
 
     const contentType = resp.headers?.['content-type'] || ''

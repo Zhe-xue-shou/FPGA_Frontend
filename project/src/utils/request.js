@@ -3,7 +3,7 @@ import { useUserStore } from '@/stores/modules/users'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 
-const baseURL = 'http://vfpga.hdu.edu.cn'
+const baseURL = 'http://localhost:9000'
 
 const instance = axios.create({
   // TODO 1. 基础地址，超时时间
