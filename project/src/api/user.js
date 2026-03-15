@@ -52,7 +52,7 @@ export const getSchoolsService = () =>
 
 // 获取学院/部门列表（登录页下拉框）
 export const getDepartmentListService = (params = { current: 1, size: 100 }) =>
-  request.get('/account/department/listPage', { params })
+  request.get('account/department/listPage?current=1&size=100', { params })
 
 // 角色映射逻辑（接口文档------妹写？？）
 const getRoleId = role => {
