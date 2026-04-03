@@ -97,17 +97,17 @@ export const loadHistory = (tag) => {
 }
 
 export const buildExperiment = (formData) => {
-    return request.post('/vboard/build',formData)
+    return request.post('/vboard/vb/build',formData)
 }
 
 export const startExperiment = () => {
-    return request.post('/vboard/start')
+    return request.post('/vboard/vb/start')
 }
 
 export const stopExperiment = () => {
-    return request.post(`/vboard/finish`)
+    return request.post(`/vboard/vb/finish`)
 }
 
 export const sendExpSignal = (payload) => {
-    return request.post(`/vboard/signal`,payload)
+    return request.post(`/vboard/vb/signal`,payload)
 }
