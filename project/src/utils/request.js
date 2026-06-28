@@ -3,12 +3,12 @@ import { useUserStore } from '@/stores/modules/users'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 
-const baseURL = 'http://192.168.1.120:8501'
+const baseURL = 'http://localhost:8501'
 
 const instance = axios.create({
   // TODO 1. 基础地址，超时时间
   baseURL,
-  timeout: 10000,
+  timeout: 30000,
   withCredentials: true,
 })
 
