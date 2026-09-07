@@ -39,6 +39,11 @@ const router = createRouter({
       component: () => import('@/views/TeacherDashboard.vue'),
       meta: { requiresAuth: true, role: 'teacher' },
     },
+    {
+      path: '/third-login',
+      component: () => import('@/views/login/ThirdLogin.vue'),
+      // meta: { requiresAuth: true, role: 'teacher' },
+    },
   ],
 })
 
@@ -52,11 +57,11 @@ const router = createRouter({
 
 router.beforeEach(async to => {
   const useStore = useUserStore()
-  const publicPaths = ['/login', '/register', '/VirtualBoard']
+  const publicPaths = ['/login', '/register', '/VirtualBoard', '/third-login']
   if (publicPaths.includes(to.path)) return true
 
   if (!useStore.token) {
-    return { path: '/login', query: { redirect: to.fullPath } }
+    return { path: '/third-login', query: { redirect: to.fullPath } }
   }
   return true
 })

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { userGetInfoService } from '../../api/user'
+import { computed } from 'vue'
 
 // 用户模块 token setToken removeToken
 export const useUserStore = defineStore(
@@ -12,6 +13,11 @@ export const useUserStore = defineStore(
     const username = ref('')
     const departmentName = ref('')
     const departmentId = ref(null)
+
+    // 使用 computed 创建 getter
+    const isLoggedIn = computed(() => {
+      return !!token.value && token.value.trim().length > 0
+    })
 
     const setToken = newToken => {
       token.value = newToken //将newToken赋值给token
@@ -72,6 +78,7 @@ export const useUserStore = defineStore(
       setUser,
       loginHistory,
       recordLogin,
+      isLoggedIn
     }
   },
   {
