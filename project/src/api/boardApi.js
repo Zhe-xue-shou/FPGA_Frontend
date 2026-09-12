@@ -75,6 +75,10 @@ export const finish = (config = {}) => {
     return request.post('/fpga/cb/finish', {}, config)
 }
 
+export const getImage = (config = {}) => {
+    return request.get('/fpga/cb/getImage', {}, config)
+}
+
 export const sendButtonString = (switchButtonStatus, tapButtonStatus, config = {}) => {
     const params = {}
     if (switchButtonStatus !== undefined) {

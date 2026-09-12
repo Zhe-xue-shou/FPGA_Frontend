@@ -3,12 +3,13 @@ import RealDesk from '@/components/realDesk/index.vue'
 import stateHeader from '@/components/header/stateHeader.vue'
 import upLoad from '@/components/upLoad.vue'
 import { ElMessage } from 'element-plus'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 import { useUserStore } from '@/stores/modules/users'
 import {
   checkAvailability,
   checkToken,
   finish,
+  getImage,
   getLight,
   getNixieTube,
   getProcessedBtn,
@@ -24,6 +25,9 @@ import {
 const userStore = useUserStore()
 const TOKEN_RELOAD_INTERVAL_MS = 20 * 1000
 const BOARD_SYNC_INTERVAL_MS = 3000
+
+const imageUrl = ref('')      // 当前显示的 objectURL
+const loadingImg = ref(false) // 可选：加载状态
 
 let tokenReloadTimer: number | null = null
 let tokenReloading = false
@@ -327,7 +331,7 @@ const applyLightHexString = (hexString: string) => {
     .split('')
     .flatMap(char => Number.parseInt(char, 16).toString(2).padStart(4, '0').split(''))
 
-// 在这里增加了reverse用于翻转原来的逻辑
+  // 在这里增加了reverse用于翻转原来的逻辑
   ledBits.value = bits.slice(0, 32).reverse().map(bit => (bit === '1' ? 1 : 0))
 }
 
@@ -661,6 +665,33 @@ const startBoardSyncPolling = () => {
   }, BOARD_SYNC_INTERVAL_MS)
 }
 
+async function fetchImage() {
+  const tokenReady = await ensureRealBoardToken({})
+  if (!tokenReady) return false
+  if (loadingImg.value) return
+  loadingImg.value = true
+
+  try {
+    // 你的 token 从哪来就传什么，比如从 props / store / 路由
+    const res = await getImage({ silent: true })
+
+    const blob = await res?.data?.blob()
+
+    // 释放上一张的 objectURL，防止内存泄漏
+    if (imageUrl.value) {
+      URL.revokeObjectURL(imageUrl.value)
+    }
+    imageUrl.value = URL.createObjectURL(blob)
+  } catch (e) {
+    console.error(e)
+    // 可以配合 ElMessage 提示
+    ElMessage.error('获取图片失败')
+  } finally {
+    loadingImg.value = false
+  }
+}
+
+
 onMounted(async () => {
   await ensureRealBoardToken({ force: true, silent: true })
   startRealBoardTokenPolling()
@@ -679,6 +710,12 @@ onBeforeUnmount(() => {
   stopQueuePolling()
   stopLocalCountdown()
 })
+
+onUnmounted(() => {
+  if (imageUrl.value) {
+    URL.revokeObjectURL(imageUrl.value)
+  }
+})
 </script>
 
 <template>
@@ -686,12 +723,8 @@ onBeforeUnmount(() => {
     <div class="bdPart">
       <div style="width: 50%; height: 100%;overflow: hidden;">
         <div class="header">
-          <stateHeader
-            :burned="isRecorded"
-            :remain-text="displayRemainText"
-            :progress="headerProgress"
-            :show-remain-prefix="boardReady"
-          ></stateHeader>
+          <stateHeader :burned="isRecorded" :remain-text="displayRemainText" :progress="headerProgress"
+            :show-remain-prefix="boardReady"></stateHeader>
         </div>
         <div class="RealDeskPart">
           <RealDesk ref="realDeskRef" :ledBits="ledBits"></RealDesk>
@@ -700,37 +733,28 @@ onBeforeUnmount(() => {
       <div style="width: 50%; height: 100%; overflow: hidden;">
         <div class="wrap">
           <div class="picture">
-            <span>点击获取实拍图片</span>
+            <!-- 没图时：显示提示文字，可点击 -->
+            <span v-if="!imageUrl" @click="fetchImage" class="get-img-btn">
+              点击获取实拍图片
+            </span>
+
+            <!-- 有图时：显示图片，点击可刷新 -->
+            <img v-else :src="imageUrl" @click="fetchImage" class="captured-img" alt="实拍图片" />
           </div>
           <div class="uploadPart">
             <upLoad ref="uploadCompRef" @uploaded="handleBitUpload"></upLoad>
           </div>
           <div class="buttonGroup">
-            <el-button
-              type="warning"
-              round
-              :loading="reloadingBit"
-              :disabled="uploadingBit || finishingExperiment"
-              @click="handleReloadBitFile"
-            >
+            <el-button type="warning" round :loading="reloadingBit" :disabled="uploadingBit || finishingExperiment"
+              @click="handleReloadBitFile">
               点击烧录
             </el-button>
-            <el-button
-              type="primary"
-              round
-              :loading="syncingSignal"
-              :disabled="uploadingBit || reloadingBit || finishingExperiment"
-              @click="handleDownloadSignal"
-            >
+            <el-button type="primary" round :loading="syncingSignal"
+              :disabled="uploadingBit || reloadingBit || finishingExperiment" @click="handleDownloadSignal">
               下载信号
             </el-button>
-            <el-button
-              type="danger"
-              round
-              :loading="finishingExperiment"
-              :disabled="uploadingBit || reloadingBit"
-              @click="handleFinishExperiment"
-            >
+            <el-button type="danger" round :loading="finishingExperiment" :disabled="uploadingBit || reloadingBit"
+              @click="handleFinishExperiment">
               结束实验
             </el-button>
           </div>
@@ -744,80 +768,90 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" scoped>
-  .backGround{
-    background-image: url('../../src/assets/bj.jpg');
-    background-size: cover;
-    background-position: center center;
-    background-repeat: no-repeat;
+.backGround {
+  background-image: url('../../src/assets/bj.jpg');
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  display: flex;
+  align-items: flex-start;
+  position: relative;
+  overflow: hidden;
+
+  .bdPart {
+    width: 92%;
+    height: 80%;
+    margin: 0 auto;
+    margin-top: 2%;
     display: flex;
-    align-items: flex-start;
-    position: relative;
-    overflow: hidden;
-    .bdPart{
-      width: 92%;
-      height: 80%;
+    flex-wrap: nowrap;
+
+    .header {
+      width: 100%;
+      height: 18.75%;
       margin: 0 auto;
-      margin-top: 2%;
-      display: flex;
-      flex-wrap: nowrap;
-      .header{
-        width: 100%;
-        height: 18.75%;
-        margin: 0 auto;
-        margin-top: 1%;
-      }
-      .RealDeskPart{
-        width: 100%;
-        height: 70%;
-      }
-      .wrap{
-        width: 86%;
-        height: 94%;
-        margin: 0 auto;
-        margin-top: 5%;
-        display: flex;
-        flex-wrap: wrap;
-        .picture{
-          width: 100%;
-          height: 50%;
-          background-color: rgb(196, 196, 196);
-          border-radius: 30px;
-          position: relative;
-          cursor: pointer;
-          >span{
-            font-size: 30px;
-            position: absolute;
-            top: 42%;
-            left: 30%;
-          }
-        }
-        .uploadPart{
-          width: 60%;
-          height: 36%;
-        }
-        .buttonGroup{
-          width: 40%;
-          height: 34%;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: space-around;
-          button{
-            width: 80%;
-            height: 24%;
-            font-size: 20px;
-            margin: 0;
-          }
-        }
-      }
-    }
-    > span{
-      position: absolute;
-      bottom: 10%;
-      left: 5%;
-      font-size: 35px;
-      color: white;
+      margin-top: 1%;
     }
 
+    .RealDeskPart {
+      width: 100%;
+      height: 70%;
+    }
+
+    .wrap {
+      width: 86%;
+      height: 94%;
+      margin: 0 auto;
+      margin-top: 5%;
+      display: flex;
+      flex-wrap: wrap;
+
+      .picture {
+        width: 100%;
+        height: 50%;
+        background-color: rgb(196, 196, 196);
+        border-radius: 30px;
+        position: relative;
+        cursor: pointer;
+
+        >span {
+          font-size: 30px;
+          position: absolute;
+          top: 42%;
+          left: 30%;
+        }
+      }
+
+      .uploadPart {
+        width: 60%;
+        height: 36%;
+      }
+
+      .buttonGroup {
+        width: 40%;
+        height: 34%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-around;
+
+        button {
+          width: 80%;
+          height: 24%;
+          font-size: 20px;
+          margin: 0;
+        }
+      }
+    }
   }
+
+  >span {
+    position: absolute;
+    bottom: 10%;
+    left: 5%;
+    font-size: 35px;
+    color: white;
+  }
+
+}
 </style>
