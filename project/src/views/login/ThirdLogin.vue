@@ -76,7 +76,7 @@ const generateMockJWT = async () => {
     const uid_suffix = Array.from(uid_randomBytes, byte =>
       byte.toString(8).padStart(2, '0')
     ).join('')
-    const uid = "test_user" + uid_suffix
+    const uid = "testUser" + uid_suffix
     const payload = {
       uid: uid,
       source: 'FrontEnd',
