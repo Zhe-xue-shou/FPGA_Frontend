@@ -327,7 +327,8 @@ const applyLightHexString = (hexString: string) => {
     .split('')
     .flatMap(char => Number.parseInt(char, 16).toString(2).padStart(4, '0').split(''))
 
-  ledBits.value = bits.slice(0, 32).map(bit => (bit === '1' ? 1 : 0))
+// 在这里增加了reverse用于翻转原来的逻辑
+  ledBits.value = bits.slice(0, 32).reverse().map(bit => (bit === '1' ? 1 : 0))
 }
 
 const hexToBits = (hexString: string, expectedHexLength: number): string | null => {
