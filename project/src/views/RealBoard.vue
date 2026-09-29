@@ -5,15 +5,12 @@ import upLoad from '@/components/upLoad.vue'
 import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 import { useUserStore } from '@/stores/modules/users'
+import { baseURL } from '@/utils/request'
 import {
   checkAvailability,
   checkToken,
   finish,
   getImage,
-  getLight,
-  getNixieTube,
-  getProcessedBtn,
-  getRecordedStatus,
   getToken,
   inline,
   reload,
@@ -24,7 +21,6 @@ import {
 
 const userStore = useUserStore()
 const TOKEN_RELOAD_INTERVAL_MS = 20 * 1000
-const BOARD_SYNC_INTERVAL_MS = 3000
 
 const imageUrl = ref('')      // 当前显示的 objectURL
 const loadingImg = ref(false) // 可选：加载状态
@@ -32,10 +28,9 @@ const loadingImg = ref(false) // 可选：加载状态
 let tokenReloadTimer: number | null = null
 let tokenReloading = false
 let tokenPollFailedNotified = false
-let boardSyncTimer: number | null = null
-let boardSyncing = false
 let queuePollTimer: number | null = null
 let localCountdownTimer: number | null = null
+let boardSocket: WebSocket | null = null
 
 const uploadingBit = ref(false)
 const reloadingBit = ref(false)
@@ -118,6 +113,16 @@ const stopRealBoardTokenPolling = () => {
     window.clearInterval(tokenReloadTimer)
     tokenReloadTimer = null
   }
+}
+
+const closeBoardSocket = () => {
+  if (!boardSocket) return
+  boardSocket.onopen = null
+  boardSocket.onmessage = null
+  boardSocket.onerror = null
+  boardSocket.onclose = null
+  boardSocket.close()
+  boardSocket = null
 }
 
 const startRealBoardTokenPolling = () => {
@@ -359,84 +364,61 @@ const applyProcessedStatusHexString = (hexString: string) => {
   realDeskRef.value?.setProcessedStatus?.(swBits, btBits)
 }
 
-const syncBoardOutputs = async ({ silent = true, withNixieTube = false, lockUi = false } = {}) => {
-  if (lockUi && syncingSignal.value) return
-  if (lockUi) syncingSignal.value = true
-  try {
-    if (!boardReady.value) return
-    const tokenReady = await ensureRealBoardToken({ silent })
-    if (!tokenReady) return
-
-    const requestList: Promise<any>[] = [
-      getLight({ silent }),
-      getProcessedBtn({ silent })
-    ]
-
-    if (withNixieTube) {
-      requestList.push(getNixieTube({ silent: true }))
-    }
-    const [lightResp, btnResp] = await Promise.all(requestList)
-
-    const lightHexString =
-      findHexString(lightResp?.data?.result, 8) ||
-      findHexString(lightResp?.data, 8)
-    if (lightHexString) {
-      applyLightHexString(lightHexString)
+const applyBoardSocketMessage = (data: any) => {
+  const light = typeof data?.light === 'string' ? data.light : null
+  if (light) {
+    const lightHex = findHexString(light, 8)
+    if (lightHex) {
+      applyLightHexString(lightHex)
     } else {
-      const lightString =
-        findBitString(lightResp?.data?.result, 32, 32) ||
-        findBitString(lightResp?.data, 32, 32)
-      if (lightString) {
-        applyLightString(lightString)
-      }
+      const lightBits = findBitString(light, 32, 32)
+      if (lightBits) applyLightString(lightBits)
     }
-
-    const processedHex =
-      findHexString(btnResp?.data?.result, 10) ||
-      findHexString(btnResp?.data?.msg, 10) ||
-      findHexString(btnResp?.data, 10)
-    if (processedHex) {
-      applyProcessedStatusHexString(processedHex)
-    } else {
-      const btnString =
-        findBitString(btnResp?.data?.result, 6, 8) ||
-        findBitString(btnResp?.data?.msg, 6, 8) ||
-        findBitString(btnResp?.data, 6, 8)
-      if (btnString) {
-        realDeskRef.value?.setProcessedButtonString(btnString)
-      }
-    }
-  } catch (err: any) {
-    if (!silent) {
-      ElMessage.error(err?.msg || err?.message || '同步板卡状态失败')
-    }
-  } finally {
-    if (lockUi) syncingSignal.value = false
   }
+
+  const btn = typeof data?.btn === 'string' ? data.btn : null
+  if (btn) {
+    const btnHex = findHexString(btn, 10)
+    if (btnHex) {
+      applyProcessedStatusHexString(btnHex)
+    } else {
+      const btnBits = findBitString(btn, 6, 8)
+      if (btnBits) realDeskRef.value?.setProcessedButtonString(btnBits)
+    }
+  }
+
+  if (typeof data?.nixieTube === 'string') {
+    realDeskRef.value?.setNixieTubeString?.(data.nixieTube)
+  }
+
+  const recorded = findBooleanValue(data?.isRecorded)
+  if (recorded !== null) isRecorded.value = recorded
 }
 
-const syncRecordedStatus = async ({ silent = true } = {}) => {
-  try {
-    if (!boardReady.value) return
-    const tokenReady = await ensureRealBoardToken({ silent })
-    if (!tokenReady) return
-    const resp = await getRecordedStatus(boardIp.value || undefined, { silent })
-    const status =
-      findBooleanValue(resp?.data?.result) ??
-      findBooleanValue(resp?.data?.msg)
-    const remain =
-      findRemainText(resp?.data?.result) ??
-      findRemainText(resp?.data?.msg)
-    if (status !== null) {
-      isRecorded.value = status
+const createBoardSocket = () => {
+  closeBoardSocket()
+  if (!boardReady.value || !userStore.boardToken) return
+
+  const wsBaseUrl = baseURL.replace(/^http/, 'ws')
+  const socketUrl = `${wsBaseUrl}/fpga/ws/fpga?token=${encodeURIComponent(userStore.boardToken)}`
+  const socket = new WebSocket(socketUrl)
+  boardSocket = socket
+
+  socket.onmessage = event => {
+    try {
+      const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
+      applyBoardSocketMessage(data)
+    } catch (err) {
+      console.error('解析板卡 WebSocket 消息失败', err)
     }
-    if (remain !== null) {
-      setRemainByValue(remain)
-    }
-  } catch (err: any) {
-    if (!silent) {
-      ElMessage.error(err?.msg || err?.message || '获取烧录状态失败')
-    }
+  }
+
+  socket.onerror = () => {
+    if (boardSocket === socket) ElMessage.error('板卡 WebSocket 连接异常')
+  }
+
+  socket.onclose = () => {
+    if (boardSocket === socket) boardSocket = null
   }
 }
 
@@ -474,8 +456,6 @@ const handleReloadBitFile = async () => {
     }
 
     isRecorded.value = true
-    await syncRecordedStatus({ silent: true })
-    await syncBoardOutputs({ silent: true })
   } catch (err: any) {
     ElMessage.error(err?.msg || err?.message || '烧录失败，请先上传 bit 文件')
   } finally {
@@ -496,8 +476,7 @@ const handleDownloadSignal = async () => {
     const tapButtonStatus = state?.tapButtonStatus || '0'.repeat(8)
 
     await sendButtonString(switchButtonStatus, tapButtonStatus)
-    await syncBoardOutputs({ silent: false, lockUi: true })
-    ElMessage.success('信号已下传并刷新板卡状态')
+    ElMessage.success('信号已下传')
   } catch (err: any) {
     ElMessage.error(err?.msg || err?.message || '下传信号失败')
   }
@@ -529,7 +508,7 @@ const handleFinishExperiment = async () => {
     ledBits.value = Array(32).fill(0)
     realDeskRef.value?.resetDeskStates?.()
     stopQueuePolling()
-    stopBoardSyncPolling()
+    closeBoardSocket()
     ElMessage.success('实验已结束')
   } catch (err: any) {
     ElMessage.error(err?.msg || err?.message || '结束实验失败')
@@ -577,8 +556,7 @@ const startQueuePolling = () => {
       const ready = await checkBoardAvailability({ silent: true })
       if (ready) {
         stopQueuePolling()
-        await syncBoardOutputs({ silent: true, withNixieTube: true })
-        await syncRecordedStatus({ silent: true })
+        createBoardSocket()
         ElMessage.success('已分配到板卡，可以开始实验')
       }
     } catch {
@@ -600,6 +578,7 @@ const enterWaitingQueue = async () => {
     applyConnectionInfo(connection)
     waitingForBoard.value = false
     boardReady.value = true
+    createBoardSocket()
     ElMessage.success('已分配到板卡')
     return
   }
@@ -610,13 +589,6 @@ const enterWaitingQueue = async () => {
   setRemainByValue(queueText.value)
   ElMessage.info(queueText.value)
   startQueuePolling()
-}
-
-const stopBoardSyncPolling = () => {
-  if (boardSyncTimer) {
-    window.clearInterval(boardSyncTimer)
-    boardSyncTimer = null
-  }
 }
 
 const stopLocalCountdown = () => {
@@ -640,29 +612,6 @@ const startLocalCountdown = () => {
     remainSeconds.value -= 1
     remainText.value = String(remainSeconds.value)
   }, 1000)
-}
-
-const startBoardSyncPolling = () => {
-  stopBoardSyncPolling()
-  boardSyncTimer = window.setInterval(async () => {
-    if (
-      boardSyncing ||
-      syncingSignal.value ||
-      uploadingBit.value ||
-      reloadingBit.value ||
-      finishingExperiment.value ||
-      !userStore.boardToken
-    ) {
-      return
-    }
-    boardSyncing = true
-    try {
-      await syncBoardOutputs({ silent: true })
-      await syncRecordedStatus({ silent: true })
-    } finally {
-      boardSyncing = false
-    }
-  }, BOARD_SYNC_INTERVAL_MS)
 }
 
 async function fetchImage() {
@@ -695,20 +644,15 @@ async function fetchImage() {
 onMounted(async () => {
   await ensureRealBoardToken({ force: true, silent: true })
   startRealBoardTokenPolling()
-  startBoardSyncPolling()
   startLocalCountdown()
   await enterWaitingQueue()
-  if (boardReady.value) {
-    await syncBoardOutputs({ silent: true, withNixieTube: true })
-    await syncRecordedStatus({ silent: true })
-  }
 })
 
 onBeforeUnmount(() => {
   stopRealBoardTokenPolling()
-  stopBoardSyncPolling()
   stopQueuePolling()
   stopLocalCountdown()
+  closeBoardSocket()
 })
 
 onUnmounted(() => {

@@ -15,8 +15,12 @@ const btnComp = ref<InstanceType<typeof Button>>()
 const swComp = ref<InstanceType<typeof deskSwitch>>()
 
 // Tubes 组件现在使用 digitIndices/decimalPositions，不再使用旧的 showNumber
-const digitIndices = [0, 0, 0, 0, 0, 0, 0, 0] // 8 个“-”
+const digitIndices = ref([0, 0, 0, 0, 0, 0, 0, 0])
 const decimalPositions: number[] = []
+const char2idx: Record<string, number> = {
+    '-': 0, '0': 1, '1': 2, '2': 3, '3': 4, '4': 5, '5': 6, '6': 7, '7': 8,
+    '8': 9, '9': 10, 'A': 11, 'B': 12, 'C': 13, 'D': 14, 'E': 15, 'F': 16
+}
 
 // 在这了添加了reverse用于翻转原来的逻辑
 const getAllStates = () => ({
@@ -41,6 +45,11 @@ const setProcessedStatus = (switchStatus: string, buttonStatus: string) => {
     setProcessedButtonString(buttonStatus)
 }
 
+const setNixieTubeString = (value: string) => {
+    const normalized = value.toUpperCase().padEnd(8, '-').slice(0, 8)
+    digitIndices.value = normalized.split('').map(char => char2idx[char] ?? 0)
+}
+
 const resetDeskStates = () => {
     btnComp.value?.resetStates?.()
     swComp.value?.resetStates?.()
@@ -51,6 +60,7 @@ defineExpose({
     setProcessedButtonString,
     setProcessedSwitchString,
     setProcessedStatus,
+    setNixieTubeString,
     resetDeskStates
 })
 </script>
