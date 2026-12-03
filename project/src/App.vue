@@ -23,7 +23,7 @@ const displayName = computed(() => userStore.username || '未登录')
         <el-menu-item index="4">数据</el-menu-item>
       </el-menu>
       <div class="user-info">
-        欢迎您, <span class="username">{{ displayName }}</span>
+        欢迎您, <span class="username">test</span>
       </div>
     </el-header>
     <router-view style="height: 93%;"/>
