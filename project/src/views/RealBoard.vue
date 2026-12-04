@@ -3,14 +3,13 @@ import RealDesk from '@/components/realDesk/index.vue'
 import stateHeader from '@/components/header/stateHeader.vue'
 import upLoad from '@/components/upLoad.vue'
 import { ElMessage } from 'element-plus'
-import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useUserStore } from '@/stores/modules/users'
 import { baseURL } from '@/utils/request'
 import {
   checkAvailability,
   checkToken,
   finish,
-  getImage,
   getToken,
   inline,
   reload,
@@ -22,8 +21,8 @@ import {
 const userStore = useUserStore()
 const TOKEN_RELOAD_INTERVAL_MS = 20 * 1000
 
-const imageUrl = ref('')      // 当前显示的 objectURL
-const loadingImg = ref(false) // 可选：加载状态
+const imageUrl = ref('')
+const loadingImg = ref(false)
 
 let tokenReloadTimer: number | null = null
 let tokenReloading = false
@@ -61,6 +60,7 @@ const headerProgress = computed(() => {
   return isRecorded.value ? 100 : 0
 })
 const boardIp = ref('')
+const boardLongId = ref('')
 const displayRemainText = computed(() => {
   if (!boardReady.value) {
     return queueText.value || '正在排队，请稍候'
@@ -307,10 +307,14 @@ const applyConnectionInfo = (connection: any) => {
   const cbIp = connection?.cbIp
   if (typeof cbIp === 'string' && cbIp.trim()) {
     boardIp.value = cbIp.trim()
+    boardLongId.value =
+      typeof connection?.longId === 'string' ? connection.longId.trim() : ''
     boardReady.value = true
     waitingForBoard.value = false
     queueText.value = ''
   } else {
+    boardIp.value = ''
+    boardLongId.value = ''
     boardReady.value = false
   }
 
@@ -501,6 +505,7 @@ const handleFinishExperiment = async () => {
     boardReady.value = false
     waitingForBoard.value = false
     boardIp.value = ''
+    boardLongId.value = ''
     queueText.value = ''
     remainText.value = 'XXXXX'
     remainSeconds.value = null
@@ -614,30 +619,44 @@ const startLocalCountdown = () => {
   }, 1000)
 }
 
-async function fetchImage() {
-  const tokenReady = await ensureRealBoardToken({})
-  if (!tokenReady) return false
+function fetchImage() {
   if (loadingImg.value) return
+  if (!boardIp.value) {
+    ElMessage.error('尚未分配板卡，无法获取摄像头图像')
+    return
+  }
+
+  // console.log(boardIp)
+  const ipParts = boardIp.value.split(":")[0].split('.')
+  // console.log(ipParts)
+  if (
+    ipParts.length !== 4 ||
+    ipParts.some(part => !/^\d+$/.test(part) || Number(part) > 255)
+  ) {
+    ElMessage.error('板卡 IP 地址无效，无法获取摄像头图像')
+    return
+  }
+  const normalizedIpParts = ipParts.map(part => String(Number(part)))
+  const cameraLastOctet = Number(normalizedIpParts[3]) + 100
+  if (cameraLastOctet > 255) {
+    ElMessage.error('板卡 IP 地址无法转换为摄像头 IP')
+    return
+  }
+
+  normalizedIpParts[3] = String(cameraLastOctet)
   loadingImg.value = true
 
-  try {
-    // 你的 token 从哪来就传什么，比如从 props / store / 路由
-    const res = await getImage({ silent: true })
+  imageUrl.value = `http://${normalizedIpParts.join('.')}/capture?_t=${Date.now()}`
+}
 
-    const blob = await res?.data?.blob()
+const handleImageLoad = () => {
+  loadingImg.value = false
+}
 
-    // 释放上一张的 objectURL，防止内存泄漏
-    if (imageUrl.value) {
-      URL.revokeObjectURL(imageUrl.value)
-    }
-    imageUrl.value = URL.createObjectURL(blob)
-  } catch (e) {
-    console.error(e)
-    // 可以配合 ElMessage 提示
-    ElMessage.error('获取图片失败')
-  } finally {
-    loadingImg.value = false
-  }
+const handleImageError = () => {
+  loadingImg.value = false
+  imageUrl.value = ''
+  ElMessage.error('获取图片失败')
 }
 
 
@@ -655,11 +674,6 @@ onBeforeUnmount(() => {
   closeBoardSocket()
 })
 
-onUnmounted(() => {
-  if (imageUrl.value) {
-    URL.revokeObjectURL(imageUrl.value)
-  }
-})
 </script>
 
 <template>
@@ -683,7 +697,13 @@ onUnmounted(() => {
             </span>
 
             <!-- 有图时：显示图片，点击可刷新 -->
-            <img v-else :src="imageUrl" @click="fetchImage" class="captured-img" alt="实拍图片" />
+            <img v-else :src="imageUrl" @click="fetchImage" @load="handleImageLoad" @error="handleImageError"
+              class="captured-img" alt="实拍图片" />
+
+            <div v-if="loadingImg" class="loading-overlay" role="status" aria-live="polite">
+              <span class="loading-spinner"></span>
+              <span>图片加载中...</span>
+            </div>
           </div>
           <div class="uploadPart">
             <upLoad ref="uploadCompRef" @uploaded="handleBitUpload"></upLoad>
@@ -708,6 +728,10 @@ onUnmounted(() => {
     <span>
       FPGA 远程实验平台
     </span>
+    <div v-if="boardReady" class="board-info">
+      <div>板卡ID: {{ boardLongId || '--' }}</div>
+      <div>板卡IP: {{ boardIp }}</div>
+    </div>
   </div>
 </template>
 
@@ -758,6 +782,39 @@ onUnmounted(() => {
         position: relative;
         cursor: pointer;
 
+        .captured-img {
+          display: block;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center;
+          border-radius: inherit;
+        }
+
+        .loading-overlay {
+          position: absolute;
+          inset: 0;
+          z-index: 1;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 12px;
+          color: white;
+          font-size: 18px;
+          background-color: rgb(0 0 0 / 40%);
+          border-radius: inherit;
+        }
+
+        .loading-spinner {
+          width: 42px;
+          height: 42px;
+          border: 4px solid rgb(255 255 255 / 35%);
+          border-top-color: white;
+          border-radius: 50%;
+          animation: image-loading-spin 0.8s linear infinite;
+        }
+
         >span {
           font-size: 30px;
           position: absolute;
@@ -797,5 +854,23 @@ onUnmounted(() => {
     color: white;
   }
 
+  .board-info {
+    position: absolute;
+    right: 5%;
+    bottom: 10%;
+    padding: 10px 16px;
+    color: white;
+    font-size: 18px;
+    line-height: 1.6;
+    background-color: rgb(0 0 0 / 40%);
+    border-radius: 8px;
+  }
+
+}
+
+@keyframes image-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>
