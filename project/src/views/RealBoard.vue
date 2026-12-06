@@ -789,6 +789,7 @@ onBeforeUnmount(() => {
           object-fit: cover;
           object-position: center;
           border-radius: inherit;
+          transform: scaleX(-1);
         }
 
         .loading-overlay {
