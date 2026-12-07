@@ -7,6 +7,7 @@ const emit = defineEmits<{
 }>()
 
 const selectedFileName = ref('')
+const uploadRef = ref<{ clearFiles: () => void }>()
 
 const beforeUpload: UploadProps['beforeUpload'] = rawFile => {
   const isBitFile = rawFile.name.toLowerCase().endsWith('.bit')
@@ -22,11 +23,13 @@ const handleChange: UploadProps['onChange'] = uploadFile => {
   if (!raw) return
   if (!raw.name.toLowerCase().endsWith('.bit')) return
   selectedFileName.value = raw.name
+  uploadRef.value?.clearFiles()
   emit('uploaded', raw)
 }
 
 const clearSelected = () => {
   selectedFileName.value = ''
+  uploadRef.value?.clearFiles()
 }
 
 defineExpose({ clearSelected })
@@ -36,6 +39,7 @@ defineExpose({ clearSelected })
   <div class="outRound">
     <div class="uploadBox">
       <el-upload
+        ref="uploadRef"
         drag
         action="#"
         :auto-upload="false"
@@ -54,7 +58,7 @@ defineExpose({ clearSelected })
         <template v-else>
           <el-icon class="el-icon--upload"><upload-filled /></el-icon>
           <div class="el-upload__text selectedName">{{ selectedFileName }}</div>
-          <div class="el-upload__tip uploadTip">已选择文件，点击“点击烧录”开始上传</div>
+          <div class="el-upload__tip uploadTip">已选择文件，点击“点击烧录”上传；点击文件框可重新选择</div>
         </template>
       </el-upload>
     </div>

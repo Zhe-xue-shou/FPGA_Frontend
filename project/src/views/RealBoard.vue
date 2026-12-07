@@ -2,7 +2,7 @@
 import RealDesk from '@/components/realDesk/index.vue'
 import stateHeader from '@/components/header/stateHeader.vue'
 import upLoad from '@/components/upLoad.vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useUserStore } from '@/stores/modules/users'
 import { baseURL } from '@/utils/request'
@@ -13,7 +13,6 @@ import {
   getToken,
   inline,
   reload,
-  reloadBitFile,
   sendButtonString,
   uploadBit
 } from '@/api/boardApi'
@@ -441,27 +440,24 @@ const handleReloadBitFile = async () => {
   if (reloadingBit.value) return
   reloadingBit.value = true
   try {
+    if (!pendingBitFile.value) {
+      await ElMessageBox.alert('烧录失败，请先上传bit文件', '烧录失败', { type: 'warning' })
+      return
+    }
+
     if (!requireBoardReady()) return
     const tokenReady = await ensureRealBoardToken()
     if (!tokenReady) return
 
-    // 有新选择的文件：执行上传烧录；无新文件：执行重新烧录历史文件
-    if (pendingBitFile.value) {
-      uploadingBit.value = true
-      const targetFile = pendingBitFile.value
-      await uploadBit(targetFile)
-      pendingBitFile.value = null
-      uploadCompRef.value?.clearSelected?.()
-      hasUploadedBit.value = true
-      ElMessage.success(`bit 文件上传并烧录成功：${targetFile.name}`)
-    } else {
-      await reloadBitFile()
-      ElMessage.success(hasUploadedBit.value ? '烧录成功' : '已重新烧录上次上传文件')
-    }
+    uploadingBit.value = true
+    const targetFile = pendingBitFile.value
+    await uploadBit(targetFile)
+    hasUploadedBit.value = true
+    ElMessage.success(`bit 文件上传并烧录成功：${targetFile.name}`)
 
     isRecorded.value = true
   } catch (err: any) {
-    ElMessage.error(err?.msg || err?.message || '烧录失败，请先上传 bit 文件')
+    ElMessage.error(err?.msg || err?.message || '烧录失败')
   } finally {
     uploadingBit.value = false
     reloadingBit.value = false
