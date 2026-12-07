@@ -3,18 +3,20 @@ import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{
   burned?: boolean
+  burning?: boolean
   remainText?: string
   progress?: number
   showRemainPrefix?: boolean
 }>(), {
   burned: false,
+  burning: false,
   remainText: 'XXXXX',
   progress: 80,
   showRemainPrefix: true
 })
 
 const format = () => ''
-const state = computed(() => props.burned)
+const state = computed(() => props.burned && !props.burning)
 </script>
 
 <template>
@@ -31,7 +33,7 @@ const state = computed(() => props.burned)
               <WarningFilled />
             </el-icon>
             <span >
-              {{ state ? '已烧录' : '未上传' }}
+              {{ props.burning ? '烧录中' : state ? '已烧录' : '未上传' }}
             </span>
           </div>
         </div>

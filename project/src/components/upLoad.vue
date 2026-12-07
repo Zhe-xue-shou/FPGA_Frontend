@@ -2,6 +2,12 @@
 import { ElMessage, type UploadProps } from 'element-plus'
 import { ref } from 'vue'
 
+const props = withDefaults(defineProps<{
+  disabled?: boolean
+}>(), {
+  disabled: false
+})
+
 const emit = defineEmits<{
   (e: 'uploaded', file: File): void
 }>()
@@ -45,6 +51,7 @@ defineExpose({ clearSelected })
         :auto-upload="false"
         :limit="1"
         :show-file-list="false"
+        :disabled="props.disabled"
         accept=".bit"
         :before-upload="beforeUpload"
         :on-change="handleChange"

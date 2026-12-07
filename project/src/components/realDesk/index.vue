@@ -8,7 +8,8 @@ import deskSwitch from './realdeskcomponents/deskSwitch.vue';
 import { defineProps, ref, type PropType } from 'vue'
 
 const props = defineProps({
-    ledBits: { type: Array as PropType<number[]>, default: () => [] }
+    ledBits: { type: Array as PropType<number[]>, default: () => [] },
+    disabled: { type: Boolean, default: false }
 })
 
 const btnComp = ref<InstanceType<typeof Button>>()
@@ -67,7 +68,7 @@ defineExpose({
 
 
 <template>
-    <div class="outline">
+    <div class="outline" :inert="props.disabled">
         <div class="outHeader">
             <div class="chips">
                 <img src="@/assets/MCU.png" alt="MCU.pic" class="MCU">

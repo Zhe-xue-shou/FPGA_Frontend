@@ -33,6 +33,12 @@ let boardSocket: WebSocket | null = null
 const uploadingBit = ref(false)
 const reloadingBit = ref(false)
 const hasUploadedBit = ref(false)
+const burningBit = ref(false)
+const burnUploadStarted = ref(false)
+const burnUploadCompleted = ref(false)
+const burnStatusReceived = ref(false)
+const burnStatusResetSeen = ref(true)
+const burningFileName = ref('')
 const pendingBitFile = ref<File | null>(null)
 const syncingSignal = ref(false)
 const finishingExperiment = ref(false)
@@ -56,7 +62,7 @@ const headerProgress = computed(() => {
     const percentage = (remainSeconds.value / totalSeconds.value) * 100
     return Math.max(0, Math.min(100, Number(percentage.toFixed(2))))
   }
-  return isRecorded.value ? 100 : 0
+  return isRecorded.value && !burningBit.value ? 100 : 0
 })
 const boardIp = ref('')
 const boardLongId = ref('')
@@ -367,6 +373,19 @@ const applyProcessedStatusHexString = (hexString: string) => {
   realDeskRef.value?.setProcessedStatus?.(swBits, btBits)
 }
 
+const finishBurningIfConfirmed = () => {
+  if (!burningBit.value || !burnUploadCompleted.value || !burnStatusReceived.value) return
+
+  burningBit.value = false
+  burnUploadStarted.value = false
+  reloadingBit.value = false
+  ElMessage.success(`bit 文件上传并烧录成功：${burningFileName.value}`)
+  burnUploadCompleted.value = false
+  burnStatusReceived.value = false
+  burnStatusResetSeen.value = true
+  burningFileName.value = ''
+}
+
 const applyBoardSocketMessage = (data: any) => {
   const light = typeof data?.light === 'string' ? data.light : null
   if (light) {
@@ -395,7 +414,18 @@ const applyBoardSocketMessage = (data: any) => {
   }
 
   const recorded = findBooleanValue(data?.isRecorded)
-  if (recorded !== null) isRecorded.value = recorded
+  if (recorded !== null) {
+    isRecorded.value = recorded
+    if (burningBit.value && burnUploadStarted.value) {
+      if (recorded) {
+        if (burnStatusResetSeen.value) burnStatusReceived.value = true
+      } else {
+        burnStatusResetSeen.value = true
+        burnStatusReceived.value = false
+      }
+      finishBurningIfConfirmed()
+    }
+  }
 }
 
 const createBoardSocket = () => {
@@ -438,29 +468,47 @@ const handleBitUpload = async (file: File) => {
 
 const handleReloadBitFile = async () => {
   if (reloadingBit.value) return
-  reloadingBit.value = true
-  try {
-    if (!pendingBitFile.value) {
-      await ElMessageBox.alert('烧录失败，请先上传bit文件', '烧录失败', { type: 'warning' })
-      return
-    }
+  const targetFile = pendingBitFile.value
+  if (!targetFile) {
+    await ElMessageBox.alert('烧录失败，请先上传bit文件', '烧录失败', { type: 'warning' })
+    return
+  }
 
-    if (!requireBoardReady()) return
+  if (!requireBoardReady()) return
+
+  reloadingBit.value = true
+  burningBit.value = true
+  burnUploadStarted.value = false
+  burnUploadCompleted.value = false
+  burnStatusReceived.value = false
+  burnStatusResetSeen.value = true
+  burningFileName.value = targetFile.name
+  let uploadRequestCompleted = false
+  try {
     const tokenReady = await ensureRealBoardToken()
     if (!tokenReady) return
 
     uploadingBit.value = true
-    const targetFile = pendingBitFile.value
+    burnStatusResetSeen.value = !isRecorded.value
+    burnUploadStarted.value = true
     await uploadBit(targetFile)
     hasUploadedBit.value = true
-    ElMessage.success(`bit 文件上传并烧录成功：${targetFile.name}`)
-
-    isRecorded.value = true
+    uploadRequestCompleted = true
+    burnUploadCompleted.value = true
+    finishBurningIfConfirmed()
   } catch (err: any) {
     ElMessage.error(err?.msg || err?.message || '烧录失败')
   } finally {
     uploadingBit.value = false
-    reloadingBit.value = false
+    if (!uploadRequestCompleted) {
+      reloadingBit.value = false
+      burningBit.value = false
+      burnUploadStarted.value = false
+      burnUploadCompleted.value = false
+      burnStatusReceived.value = false
+      burnStatusResetSeen.value = true
+      burningFileName.value = ''
+    }
   }
 }
 
@@ -677,11 +725,11 @@ onBeforeUnmount(() => {
     <div class="bdPart">
       <div style="width: 50%; height: 100%;overflow: hidden;">
         <div class="header">
-          <stateHeader :burned="isRecorded" :remain-text="displayRemainText" :progress="headerProgress"
+          <stateHeader :burned="isRecorded" :burning="burningBit" :remain-text="displayRemainText" :progress="headerProgress"
             :show-remain-prefix="boardReady"></stateHeader>
         </div>
         <div class="RealDeskPart">
-          <RealDesk ref="realDeskRef" :ledBits="ledBits"></RealDesk>
+          <RealDesk ref="realDeskRef" :ledBits="ledBits" :disabled="reloadingBit"></RealDesk>
         </div>
       </div>
       <div style="width: 50%; height: 100%; overflow: hidden;">
@@ -702,10 +750,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div class="uploadPart">
-            <upLoad ref="uploadCompRef" @uploaded="handleBitUpload"></upLoad>
+            <upLoad ref="uploadCompRef" :disabled="reloadingBit" @uploaded="handleBitUpload"></upLoad>
           </div>
           <div class="buttonGroup">
-            <el-button type="warning" round :loading="reloadingBit" :disabled="uploadingBit || finishingExperiment"
+            <el-button type="warning" round :loading="reloadingBit" :disabled="reloadingBit || uploadingBit || finishingExperiment"
               @click="handleReloadBitFile">
               点击烧录
             </el-button>
