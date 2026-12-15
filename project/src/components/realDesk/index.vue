@@ -76,7 +76,7 @@ defineExpose({
                 <img src="@/assets/chips.png" alt="chips.pic" class="innerChips">
             </div>
             <div style="width: 50%; height: 100%;">
-                <Header :headerName="'HDU-XL-CB502'" boardType="real" style="width: 100%; height: 40%;"></Header>
+                <Header :headerName="'HDU-XL-02'" boardType="real" style="width: 100%; height: 40%;"></Header>
                 <CpIntro style="width: 100%; height: 60%;"></CpIntro>
             </div>
         </div>
