@@ -98,12 +98,12 @@ const handleCancel = () => {
           class="logo-img"
         />
       </div>
-      <el-menu mode="horizontal" class="menu">
+      <!-- <el-menu mode="horizontal" class="menu">
         <el-menu-item index="1">首页</el-menu-item>
         <el-menu-item index="2">实验</el-menu-item>
         <el-menu-item index="3">团队</el-menu-item>
         <el-menu-item index="4">数据</el-menu-item>
-      </el-menu>
+      </el-menu> -->
       <div class="user-info">
         欢迎您, <span class="username">testStudent</span>
       </div>

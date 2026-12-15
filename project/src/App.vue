@@ -16,12 +16,12 @@ const displayName = computed(() => userStore.username || '未登录')
           class="logo-img"
         />
       </div>
-      <el-menu mode="horizontal" class="menu" router  :default-active="$route.path">
+      <!-- <el-menu mode="horizontal" class="menu" router  :default-active="$route.path">
         <el-menu-item index="/VirtualBoard">首页</el-menu-item>
         <el-menu-item index="/teacher-dashboard">实验</el-menu-item>
         <el-menu-item index="3">团队</el-menu-item>
         <el-menu-item index="4">数据</el-menu-item>
-      </el-menu>
+      </el-menu> -->
       <div class="user-info">
         欢迎您, <span class="username">test</span>
       </div>
