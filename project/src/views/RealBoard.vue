@@ -44,6 +44,7 @@ const syncingSignal = ref(false)
 const finishingExperiment = ref(false)
 const waitingForBoard = ref(false)
 const boardReady = ref(false)
+const experimentEnded = ref(false)
 const queueText = ref('')
 const realDeskRef = ref<InstanceType<typeof RealDesk>>()
 const uploadCompRef = ref<InstanceType<typeof upLoad>>()
@@ -67,6 +68,9 @@ const headerProgress = computed(() => {
 const boardIp = ref('')
 const boardLongId = ref('')
 const displayRemainText = computed(() => {
+  if (experimentEnded.value) {
+    return '实验已结束 请刷新页面重新开始实验'
+  }
   if (!boardReady.value) {
     return queueText.value || '正在排队，请稍候'
   }
@@ -531,7 +535,7 @@ const handleDownloadSignal = async () => {
 }
 
 const handleFinishExperiment = async () => {
-  if (finishingExperiment.value) return
+  if (finishingExperiment.value || experimentEnded.value) return
   finishingExperiment.value = true
   try {
     if (boardReady.value) {
@@ -558,6 +562,7 @@ const handleFinishExperiment = async () => {
     realDeskRef.value?.resetDeskStates?.()
     stopQueuePolling()
     closeBoardSocket()
+    experimentEnded.value = true
     ElMessage.success('实验已结束')
   } catch (err: any) {
     ElMessage.error(err?.msg || err?.message || '结束实验失败')
@@ -574,10 +579,12 @@ const stopQueuePolling = () => {
 }
 
 const checkBoardAvailability = async ({ silent = true } = {}) => {
+  if (experimentEnded.value) return false
   const tokenReady = await ensureRealBoardToken({ silent })
-  if (!tokenReady) return false
+  if (!tokenReady || experimentEnded.value) return false
 
   const resp = await checkAvailability({ silent })
+  if (experimentEnded.value) return false
   const message = String(resp?.data?.msg || '').trim()
   const connection = getUserConnectionVO(resp)
   const hasCbIp = !!connection?.cbIp
@@ -600,9 +607,10 @@ const checkBoardAvailability = async ({ silent = true } = {}) => {
 const startQueuePolling = () => {
   stopQueuePolling()
   queuePollTimer = window.setInterval(async () => {
-    if (!waitingForBoard.value || boardReady.value) return
+    if (experimentEnded.value || !waitingForBoard.value || boardReady.value) return
     try {
       const ready = await checkBoardAvailability({ silent: true })
+      if (experimentEnded.value) return
       if (ready) {
         stopQueuePolling()
         createBoardSocket()
@@ -681,16 +689,15 @@ function fetchImage() {
     return
   }
   const normalizedIpParts = ipParts.map(part => String(Number(part)))
-  const cameraLastOctet = Number(normalizedIpParts[3]) + 100
-  if (cameraLastOctet > 255) {
+  const cameraNumber = Number(normalizedIpParts[3]) + 100
+  if (cameraNumber > 255) {
     ElMessage.error('板卡 IP 地址无法转换为摄像头 IP')
     return
   }
 
-  normalizedIpParts[3] = String(cameraLastOctet)
   loadingImg.value = true
 
-  imageUrl.value = `http://${normalizedIpParts.join('.')}/capture?_t=${Date.now()}`
+  imageUrl.value = `${baseURL}/camera/${cameraNumber}?_t=${Date.now()}`
 }
 
 const handleImageLoad = () => {
