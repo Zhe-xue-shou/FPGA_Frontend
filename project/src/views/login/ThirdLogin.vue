@@ -2,7 +2,7 @@
 
 <script setup>
 // import { activeTab } from "./LoginPage.vue"
-import * as jose from 'jose'
+// import * as jose from 'jose'
 // import {onMounted} from 'vue'
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -61,37 +61,59 @@ const handleThirdLogin = async jwtToken => {
   }
 }
 
-const generateMockJWT = async () => {
-  try {
-    const secret = new TextEncoder().encode('secret_114514')
+// 纯 JS 的 HMAC-SHA256 + Base64URL 实现（无 Web Crypto 依赖）
+// 依赖 crypto-js：npm install crypto-js
+import CryptoJS from 'crypto-js'
 
-    const randomBytes = new Uint8Array(32) // 32字节 = 64个十六进制字符
+const base64UrlEncode = (str) => {
+  // 先转 UTF-8，再 base64，再转 base64url
+  const b64 = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(str))
+  return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+const generateMockJWT = () => {
+  try {
+    const secret = 'secret_114514' // 直接字符串，crypto-js 接受
+
+    // 生成 nonce（保持你原来的逻辑）
+    const randomBytes = new Uint8Array(32)
     crypto.getRandomValues(randomBytes)
     const nonce = Array.from(randomBytes, byte =>
       byte.toString(8).padStart(2, '0')
     ).join('')
 
+    // 生成 uid 后缀
     const uid_randomBytes = new Uint8Array(4)
     crypto.getRandomValues(uid_randomBytes)
     const uid_suffix = Array.from(uid_randomBytes, byte =>
       byte.toString(8).padStart(2, '0')
     ).join('')
-    const uid = "testUser" + uid_suffix
+    const uid = 'testUser' + uid_suffix
+
+    const now = Math.floor(Date.now() / 1000)
     const payload = {
       uid: uid,
       source: 'FrontEnd',
-      nonce: nonce
+      nonce: nonce,
+      iat: now,
+      exp: now + 30
     }
 
-    const token = await new jose.SignJWT(payload)
-      .setProtectedHeader({ alg: 'HS256' })
-      .setIssuedAt()
-      .setExpirationTime('30s')
-      .sign(secret)
+    const header = { alg: 'HS256', typ: 'JWT' }
+
+    const headerB64 = base64UrlEncode(JSON.stringify(header))
+    const payloadB64 = base64UrlEncode(JSON.stringify(payload))
+    const signingInput = headerB64 + '.' + payloadB64
+
+    // HMAC-SHA256
+    const signature = CryptoJS.HmacSHA256(signingInput, secret)
+    const signatureB64 = CryptoJS.enc.Base64.stringify(signature)
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+    const token = signingInput + '.' + signatureB64
 
     console.log(token)
     console.log(uid)
-
     return token
   } catch (error) {
     console.error('生成JWT失败:', error)
